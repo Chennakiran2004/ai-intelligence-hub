@@ -1,7 +1,12 @@
+import logging
+
 from src.services.llm import llm
 from src.tools.web_search import web_search
 from src.schemas.news_state import NewsState
 from src.schemas.fact_check_schema import FactCheckResult, ResearchClaims
+from src.services.provider_errors import is_transient_provider_error
+
+logger = logging.getLogger(__name__)
 
 
 def news_fact_checker(state: NewsState):
@@ -79,9 +84,10 @@ def news_fact_checker(state: NewsState):
             })
 
         except Exception as error:
-            print(
-                f"Fact checking failed for {article.get('title', 'Unknown article')}: {error}"
-            )
+            if is_transient_provider_error(error):
+                raise RuntimeError(f"Transient fact-check failure for article '{article.get('title', 'Unknown article')}'.") from error
+            # Safe per-article fallback: explicitly mark verification as failed.
+            logger.exception("Fact checking failed for article %s", article.get("title", "Unknown article"))
 
             verified_articles.append({
                 **article,

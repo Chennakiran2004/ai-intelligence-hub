@@ -3,20 +3,33 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.filters import SearchFilter
 
 from apps.preferences.models import UserPreference
 
 from .models import NewsArticle, DailyDigest
 from .serializers import NewsArticleSerializer, DailyDigestSerializer
-from .ai_service import generate_daily_news
-from .news_persistence import save_news_results
+from .models import NewsGenerationJob
+from .tasks import generate_news_task
 from .pagination import NewsPagination
+from apps.jobs.models import GenerationJob
+from django.db import transaction
+from apps.jobs.dispatch import dispatch_generation
 
 
 class NewsListView(generics.ListAPIView):
     serializer_class = NewsArticleSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = NewsPagination
+
+    # Enable keyword search
+    filter_backends = [SearchFilter]
+    search_fields = [
+        "title",
+        "content",
+        "summary",
+        "key_takeaway",
+    ]
 
     def get_queryset(self):
         user = self.request.user
@@ -57,6 +70,7 @@ class DailyDigestView(generics.ListAPIView):
 
 class GenerateDailyNewsView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "generation"
 
     def post(self, request):
         preference, created = UserPreference.objects.get_or_create(
@@ -78,27 +92,21 @@ class GenerateDailyNewsView(APIView):
             )
 
         try:
-            result = generate_daily_news(topics)
-
-            saved_data = save_news_results(
-                user=request.user,
-                topics=topics,
-                result=result
-            )
-
-            return Response({
-                "message": "Daily news generated successfully.",
-                **saved_data,
-                "failed_topics": result.get("failed_topics", [])
-            })
-
+            with transaction.atomic():
+                job = NewsGenerationJob.objects.create(user=request.user)
+                tracking_job = GenerationJob.objects.create(user=request.user, job_type=GenerationJob.Type.NEWS, input_data={"topics": topics})
+                transaction.on_commit(lambda: dispatch_generation(generate_news_task, (job.pk, request.user.pk, topics, str(tracking_job.pk)), tracking_job))
         except Exception:
-            return Response(
-                {
-                    "error": "News generation failed. Please try again later."
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            import logging
+            logging.getLogger(__name__).exception("Could not enqueue news job %s", job.pk)
+            job.status = "failed"
+            job.error = "Could not queue news generation. Please try again later."
+            job.save(update_fields=["status", "error", "updated_at"])
+            tracking_job.status = GenerationJob.Status.FAILED
+            tracking_job.error_message = job.error
+            tracking_job.save(update_fields=["status", "error_message", "updated_at"])
+            return Response({"error": job.error}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({"message": "News generation queued.", "job_id": tracking_job.pk, "status": tracking_job.status}, status=status.HTTP_202_ACCEPTED)
 
 
 class NewsArticleDetailView(generics.RetrieveAPIView):

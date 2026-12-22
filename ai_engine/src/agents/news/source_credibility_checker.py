@@ -1,9 +1,13 @@
 
+import logging
 from urllib.parse import urlparse
 
 from src.services.llm import llm
 from src.schemas.news_state import NewsState
 from src.schemas.source_credibility_schema import SourceCredibilityResult
+from src.services.provider_errors import is_transient_provider_error
+
+logger = logging.getLogger(__name__)
 
 
 def source_credibility_checker(state: NewsState):
@@ -98,7 +102,10 @@ def source_credibility_checker(state: NewsState):
         }
 
     except Exception as error:
-        print(f"Source credibility assessment failed: {error}")
+        if is_transient_provider_error(error):
+            raise RuntimeError("Transient source credibility assessment failure.") from error
+        # Safe fallback: failure to assess is reported conservatively as Needs Review.
+        logger.exception("Source credibility assessment failed; using conservative Needs Review values")
 
         return {
             "credibility_checked_articles": [

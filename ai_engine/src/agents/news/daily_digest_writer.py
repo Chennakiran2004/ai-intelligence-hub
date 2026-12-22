@@ -1,6 +1,11 @@
 
+import logging
+
 from src.services.llm import llm
 from src.schemas.news_state import NewsState
+from src.services.provider_errors import is_transient_provider_error
+
+logger = logging.getLogger(__name__)
 
 
 def daily_digest_writer(state: NewsState):
@@ -71,7 +76,10 @@ def daily_digest_writer(state: NewsState):
         }
 
     except Exception as error:
-        print(f"Digest generation failed: {error}")
+        if is_transient_provider_error(error):
+            raise RuntimeError("Transient daily digest writing failure.") from error
+        # Safe fallback: render fields already produced by preceding pipeline agents.
+        logger.exception("Digest writing failed; using the deterministic article rendering fallback")
 
         return {
             "final_digest": create_fallback_digest(topics, articles)

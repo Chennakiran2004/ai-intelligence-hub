@@ -2,5 +2,16 @@
 **/.env
 venv/
 **/venv/
+**/node_modules/
+**/dist/
+**/.vite/
 __pycache__/
 *.pyc
+
+# Environment files
+**/.env.*
+!**/.env.example
+
+# Generated database and build files
+backend/chroma_data/
+*.tsbuildinfo

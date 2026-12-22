@@ -1,6 +1,11 @@
 
+import logging
+
 from src.tools.web_search import web_search
 from src.schemas.news_state import NewsState
+from src.services.provider_errors import is_transient_provider_error
+
+logger = logging.getLogger(__name__)
 
 
 def news_fetcher(state: NewsState):
@@ -27,13 +32,12 @@ def news_fetcher(state: NewsState):
                 all_articles.append(article)
 
         except Exception as error:
-            print(f"Failed to fetch news for {topic}: {error}")
+            if is_transient_provider_error(error):
+                raise RuntimeError(f"Transient news fetch failure for topic '{topic}'.") from error
+            logger.exception("News fetch failed for topic %s; retaining other topic results", topic)
             failed_topics.append(topic)
 
-    print(f"Successfully fetched {len(all_articles)} articles.")
-    
-    if failed_topics:
-        print(f"Failed topics: {failed_topics}")
+    logger.info("Fetched %d news articles; %d topics failed", len(all_articles), len(failed_topics))
 
     return {
         "articles": all_articles,

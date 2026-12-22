@@ -28,3 +28,8 @@ tzdata==2026.6
 tzlocal==5.4.5
 vine==5.1.0
 wcwidth==0.9.6
+chromadb>=1.0,<2.0
+openai>=1.0,<4.0
+redis>=5.0,<7.0
+gunicorn>=22,<24
+-r ../ai_engine/requirements.txt

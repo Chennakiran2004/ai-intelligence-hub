@@ -1,7 +1,12 @@
 
+import logging
+
 from src.services.llm import llm
 from src.schemas.news_state import NewsState
+from src.services.provider_errors import is_transient_provider_error
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class ArticleSummary(BaseModel):
@@ -85,7 +90,10 @@ def news_summarizer(state: NewsState):
         }
 
     except Exception as error:
-        print(f"News summarization failed: {error}")
+        if is_transient_provider_error(error):
+            raise RuntimeError("Transient news summarization failure.") from error
+        # Safe fallback: summarize only already-fetched source text and label it as fallback.
+        logger.exception("News summarization failed; using the documented source-text fallback")
 
         return {
             "summarized_articles": [

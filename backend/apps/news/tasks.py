@@ -1,0 +1,114 @@
+import logging
+
+from celery import shared_task
+from django.utils import timezone
+from django.db import transaction
+
+from apps.notifications.models import Notification
+from apps.preferences.models import UserPreference
+
+from .ai_service import generate_daily_news
+from .models import DailyDigest, NewsGenerationJob
+from .news_persistence import save_news_results
+from apps.jobs.models import GenerationJob
+from apps.jobs.dispatch import dispatch_generation
+
+logger = logging.getLogger(__name__)
+
+
+def is_transient_generation_error(exc):
+    current = exc
+    while current:
+        if isinstance(current, (ConnectionError, TimeoutError)):
+            return True
+        try:
+            import httpx
+            if isinstance(current, (httpx.NetworkError, httpx.TimeoutException)):
+                return True
+            if isinstance(current, httpx.HTTPStatusError) and (current.response.status_code == 429 or current.response.status_code >= 500):
+                return True
+        except ImportError:
+            pass
+        try:
+            import requests
+            if isinstance(current, (requests.ConnectionError, requests.Timeout)):
+                return True
+            if isinstance(current, requests.HTTPError) and current.response is not None and (current.response.status_code == 429 or current.response.status_code >= 500):
+                return True
+        except ImportError:
+            pass
+        try:
+            from openai import APIConnectionError, APITimeoutError, RateLimitError
+            if isinstance(current, (APIConnectionError, APITimeoutError, RateLimitError)):
+                return True
+        except ImportError:
+            pass
+        current = current.__cause__ or current.__context__
+    return False
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=5, soft_time_limit=900, time_limit=960)
+def generate_news_task(self, job_id, user_id, topics, tracking_job_id=None):
+    job = NewsGenerationJob.objects.get(pk=job_id, user_id=user_id)
+    tracking = GenerationJob.objects.filter(pk=tracking_job_id, user_id=user_id).first() if tracking_job_id else None
+    if job.status == "completed":
+        if tracking and tracking.status != GenerationJob.Status.COMPLETED:
+            tracking.status, tracking.result_id = GenerationJob.Status.COMPLETED, str(job.digest_id or "")
+            tracking.completed_at = tracking.completed_at or timezone.now()
+            tracking.save(update_fields=["status", "result_id", "completed_at", "updated_at"])
+        if job.digest_id:
+            Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:completed", defaults={"kind": "daily_digest", "title": "Your daily digest is ready", "message": "Your personalized news digest has been generated.", "link": "/api/news/digest/"})
+        return {"job_id": str(tracking.pk) if tracking else job.pk, "status": "completed", "digest_id": job.digest_id}
+    job.status = "running"
+    job.save(update_fields=["status", "updated_at"])
+    if tracking:
+        tracking.status, tracking.started_at = GenerationJob.Status.RUNNING, tracking.started_at or timezone.now()
+        tracking.save(update_fields=["status", "started_at", "updated_at"])
+    try:
+        result = generate_daily_news(topics)
+        saved = save_news_results(user=job.user, topics=topics, result=result)
+        digest = DailyDigest.objects.get(pk=saved["digest_id"])
+        job.status, job.digest = "completed", digest
+        job.save(update_fields=["status", "digest", "updated_at"])
+        if tracking:
+            tracking.status, tracking.result_id, tracking.completed_at = GenerationJob.Status.COMPLETED, str(digest.pk), timezone.now()
+            tracking.save(update_fields=["status", "result_id", "completed_at", "updated_at"])
+        Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:completed", defaults={"kind": "daily_digest", "title": "Your daily digest is ready", "message": "Your personalized news digest has been generated.", "link": "/api/news/digest/"})
+        return {"job_id": str(tracking.pk) if tracking else job.pk, "status": job.status, **saved}
+    except Exception as exc:
+        logger.exception("News generation failed for job %s", job.pk)
+        if is_transient_generation_error(exc) and self.request.retries < self.max_retries:
+            job.status = "queued"
+            job.save(update_fields=["status", "updated_at"])
+            if tracking:
+                tracking.status = GenerationJob.Status.QUEUED
+                tracking.save(update_fields=["status", "updated_at"])
+            raise self.retry(exc=exc, countdown=2 ** self.request.retries + 1)
+        job.status, job.error = "failed", "News generation failed. Please try again later."
+        job.save(update_fields=["status", "error", "updated_at"])
+        if tracking:
+            tracking.status, tracking.error_message, tracking.completed_at = GenerationJob.Status.FAILED, job.error, timezone.now()
+            tracking.save(update_fields=["status", "error_message", "completed_at", "updated_at"])
+        Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:failed", defaults={"kind": "daily_digest_failed", "title": "Daily digest generation failed", "message": "We could not generate your digest. Please try again later.", "link": "/api/news/"})
+        raise
+
+
+@shared_task
+def generate_daily_digests_task():
+    preferences = UserPreference.objects.filter(daily_digest_enabled=True).exclude(topics=[]).select_related("user")
+    queued = 0
+    for preference in preferences.iterator():
+        try:
+            with transaction.atomic():
+                locked_preference = UserPreference.objects.select_for_update().select_related("user").get(pk=preference.pk)
+                active = NewsGenerationJob.objects.filter(user=locked_preference.user, status__in=["queued", "running"]).exists()
+                digest_exists = DailyDigest.objects.filter(user=locked_preference.user, digest_date=timezone.localdate()).exists()
+                if active or digest_exists:
+                    continue
+                job = NewsGenerationJob.objects.create(user=locked_preference.user)
+                tracking = GenerationJob.objects.create(user=locked_preference.user, job_type=GenerationJob.Type.NEWS, input_data={"topics": locked_preference.topics})
+                transaction.on_commit(lambda job=job, preference=locked_preference, tracking=tracking: dispatch_generation(generate_news_task, (job.pk, preference.user_id, preference.topics, str(tracking.pk)), tracking))
+            queued += 1
+        except Exception:
+            logger.exception("Could not schedule daily news for user %s", preference.user_id)
+    return queued

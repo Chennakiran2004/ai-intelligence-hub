@@ -32,4 +32,12 @@ urlpatterns = [
         "api/news/",
         include("apps.news.urls")
     ),
+
+    path(
+        "api/research/",
+        include("apps.research.urls")
+    ),
+    path("api/notifications/", include("apps.notifications.urls")),
+    path("api/search/", include("apps.search.urls")),
+    path("api/jobs/", include("apps.jobs.urls")),
 ]

@@ -1,4 +1,3 @@
-
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -21,7 +20,15 @@ class NewsArticle(models.Model):
         default="pending"
     )
 
-    fact_check = models.JSONField(default=list, blank=True)
+    fact_check = models.JSONField(
+        default=list,
+        blank=True
+    )
+
+    source_credibility = models.JSONField(
+        default=dict,
+        blank=True
+    )
 
     published_at = models.DateTimeField(
         null=True,
@@ -42,7 +49,10 @@ class DailyDigest(models.Model):
         related_name="daily_digests"
     )
 
-    digest_date = models.DateField(default=timezone.localdate)
+    digest_date = models.DateField(
+        default=timezone.localdate
+    )
+
     topics = models.JSONField(default=list)
     content = models.TextField()
 
@@ -59,3 +69,14 @@ class DailyDigest(models.Model):
 
     def __str__(self):
         return f"{self.user.username} - {self.digest_date}"
+
+
+class NewsGenerationJob(models.Model):
+    STATUS_CHOICES = [(value, value.title()) for value in ("queued", "running", "completed", "failed")]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="news_jobs")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="queued")
+    error = models.TextField(blank=True)
+    digest = models.ForeignKey(DailyDigest, null=True, blank=True, on_delete=models.SET_NULL, related_name="generation_jobs")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
