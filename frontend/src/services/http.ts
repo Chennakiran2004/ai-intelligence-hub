@@ -1,6 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'
+const baseURL = import.meta.env.VITE_API_BASE_URL || 'https://ai-intelligence-hub-tskw.onrender.com/api'
 
 export const http = axios.create({ baseURL, headers: { 'Content-Type': 'application/json' } })
 
