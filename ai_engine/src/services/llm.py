@@ -7,10 +7,9 @@ from langchain_openai import ChatOpenAI
 
 logger = logging.getLogger(__name__)
 
-# Load the AI engine's own environment file even when Celery starts in backend/.
-load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=True)
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-primary_llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+primary_llm = ChatOpenAI(model="gpt-4o-mini", temperature=0, timeout=90, max_retries=2)
 fallback_llm = None
 
 if os.getenv("ANTHROPIC_API_KEY"):
@@ -18,15 +17,15 @@ if os.getenv("ANTHROPIC_API_KEY"):
         from langchain_anthropic import ChatAnthropic
 
         fallback_llm = ChatAnthropic(
-            model=os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
-            temperature=0,
+            model=os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5"),
+            max_tokens=8000,
+            timeout=90,
         )
     except ImportError:
         logger.warning("ANTHROPIC_API_KEY is set but langchain-anthropic is not installed.")
 
 
 class FallbackChatModel:
-    """Expose regular and structured calls with OpenAI then Claude fallback."""
 
     def _with_fallback(self, primary, fallback):
         if fallback is None:
@@ -43,4 +42,3 @@ class FallbackChatModel:
 
 
 llm = FallbackChatModel()
-

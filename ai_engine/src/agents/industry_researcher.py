@@ -1,5 +1,6 @@
 from src.services.llm import llm
-from src.tools.web_search import web_search
+from src.tools.web_search import web_search_with_images
+from src.services.queries import clean_queries, search_all
 from src.schemas.research_state import ResearchState
 
 import json
@@ -31,17 +32,10 @@ def industry_researcher(state: ResearchState):
 
     query_response = llm.invoke(query_prompt)
 
-    queries = [
-        query.strip()
-        for query in query_response.content.split("\n")
-        if query.strip()
-    ]
+    queries = clean_queries(query_response.content)
 
-    search_results = []
-
-    for query in queries:
-        results = web_search(query)
-        search_results.extend(results)
+    search_results = search_all(queries)
+    _, images = web_search_with_images(topic[:380], max_results=3)
 
     formatted_results = json.dumps(
         search_results,
@@ -79,6 +73,6 @@ def industry_researcher(state: ResearchState):
 
     return {
         "industry_research": research_response.content,
-        "industry_sources": search_results
+        "industry_sources": search_results,
+        "images": images
     }
-

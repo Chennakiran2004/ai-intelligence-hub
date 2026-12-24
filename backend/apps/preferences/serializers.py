@@ -1,8 +1,7 @@
-
 from rest_framework import serializers
 
 from .models import UserPreference
-from .constants import AVAILABLE_TOPICS
+from .constants import AVAILABLE_TOPICS, MAX_TOPICS
 
 
 class UserPreferenceSerializer(serializers.ModelSerializer):
@@ -37,24 +36,18 @@ class UserPreferenceSerializer(serializers.ModelSerializer):
                 "Every topic must be a non-empty string."
             )
 
-        # Remove whitespace and duplicate topics
-        topics = list(dict.fromkeys(
-            topic.strip() for topic in value
-        ))
+        known = {topic.lower(): topic for topic in AVAILABLE_TOPICS}
+        topics = {}
+        for topic in value:
+            name = " ".join(topic.split())
+            if len(name) > 40:
+                raise serializers.ValidationError("A topic can be at most 40 characters.")
+            topics.setdefault(name.lower(), known.get(name.lower(), name))
 
-        # Check whether topics are supported
-        invalid_topics = [
-            topic for topic in topics
-            if topic not in AVAILABLE_TOPICS
-        ]
+        if len(topics) > MAX_TOPICS:
+            raise serializers.ValidationError(f"Choose at most {MAX_TOPICS} topics.")
 
-        if invalid_topics:
-            raise serializers.ValidationError({
-                "invalid_topics": invalid_topics,
-                "available_topics": AVAILABLE_TOPICS,
-            })
-
-        return topics
+        return list(topics.values())
 
 
 class AvailableTopicsSerializer(serializers.Serializer):

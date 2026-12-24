@@ -23,16 +23,15 @@ export interface NewsArticle {
   title: string
   url: string
   topic: string
-  content: string
+  image_url: string
   summary: string
   key_takeaway: string
-  relevance_score: number
-  relevance_reason: string
   verification_status: string
   fact_check: Array<{ claim: string; status: string; explanation: string; sources: string[] }>
   source_credibility: { category?: string; domain?: string; explanation?: string }
   published_at: string | null
   created_at: string
+  saved: boolean
 }
 
 export interface Paginated<T> {
@@ -50,16 +49,27 @@ export interface DailyDigest {
   created_at: string
 }
 
-export interface ResearchReport {
+export interface AnswerImage {
+  url: string
+  description?: string
+}
+
+export interface ReportSummary {
   id: number
   topic: string
   title: string
   summary: string
-  key_findings: string[]
-  sources: Array<{ title?: string; url: string; content?: string }>
-  full_report: string
-  status: string
+  images: AnswerImage[]
+  mode: 'quick' | 'deep'
   created_at: string
+}
+
+export interface ResearchReport extends ReportSummary {
+  key_findings: string[]
+  sources: Array<{ title?: string; url: string }>
+  full_report: string
+  fact_check: NewsArticle['fact_check']
+  status: string
 }
 
 export interface GenerationJob {
@@ -84,9 +94,13 @@ export interface Notification {
   created_at: string
 }
 
-export interface SemanticResult {
+export interface SearchResult {
   id: string
-  text: string
-  metadata: { kind?: string; record_id?: string; topic?: string; url?: string }
-  distance: number
+  kind: 'news' | 'research'
+  record_id: number
+  title: string
+  snippet: string
+  image_url: string
+  url: string
+  topic: string
 }

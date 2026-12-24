@@ -15,3 +15,5 @@ AVAILABLE_TOPICS = [
     "Science",
     "Technology",
 ]
+
+MAX_TOPICS = 8

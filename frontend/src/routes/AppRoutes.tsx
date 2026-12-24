@@ -1,27 +1,30 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
 import { ProtectedRoute } from './ProtectedRoute'
-import { LoginPage } from '../pages/LoginPage'
-import { RegisterPage } from '../pages/RegisterPage'
+import { AuthPage } from '../pages/AuthPage'
 import { NewsPage } from '../pages/NewsPage'
-import { ResearchPage } from '../pages/ResearchPage'
-import { SearchPage } from '../pages/SearchPage'
-import { PreferencesPage } from '../pages/PreferencesPage'
-import { NotificationsPage } from '../pages/NotificationsPage'
+import { AskPage } from '../pages/AskPage'
+import { AnswerPage } from '../pages/AnswerPage'
+import { SavedPage } from '../pages/SavedPage'
+import { TopicsPage } from '../pages/TopicsPage'
+import { AlertsPage } from '../pages/AlertsPage'
+
+const moved = { research: 'ask', search: 'saved', preferences: 'topics', notifications: 'alerts' }
 
 export function AppRoutes() {
   return <Routes>
-    <Route path="/login" element={<LoginPage />} />
-    <Route path="/register" element={<RegisterPage />} />
+    <Route path="/login" element={<AuthPage mode="login" />} />
+    <Route path="/register" element={<AuthPage mode="register" />} />
     <Route element={<ProtectedRoute />}><Route path="/app" element={<AppShell />}>
       <Route index element={<Navigate to="news" replace />} />
       <Route path="news" element={<NewsPage />} />
-      <Route path="research" element={<ResearchPage />} />
-      <Route path="search" element={<SearchPage />} />
-      <Route path="preferences" element={<PreferencesPage />} />
-      <Route path="notifications" element={<NotificationsPage />} />
+      <Route path="ask" element={<AskPage />} />
+      <Route path="answer/:id" element={<AnswerPage />} />
+      <Route path="saved" element={<SavedPage />} />
+      <Route path="topics" element={<TopicsPage />} />
+      <Route path="alerts" element={<AlertsPage />} />
+      {Object.entries(moved).map(([from, to]) => <Route key={from} path={from} element={<Navigate to={`/app/${to}`} replace />} />)}
     </Route></Route>
-    <Route path="/" element={<Navigate to="/app" replace />} />
     <Route path="*" element={<Navigate to="/app" replace />} />
   </Routes>
 }

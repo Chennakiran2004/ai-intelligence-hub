@@ -26,6 +26,10 @@ class ResearchReport(models.Model):
 
     full_report = models.TextField(blank=True)
 
+    images = models.JSONField(default=list, blank=True)
+    fact_check = models.JSONField(default=list, blank=True)
+    mode = models.CharField(max_length=10, default="deep")
+
     status = models.CharField(
         max_length=30,
         default="completed"

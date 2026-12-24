@@ -26,7 +26,7 @@ def upsert_document(document_id, text, metadata):
     if not text or not text.strip() or not settings.SEMANTIC_SEARCH_ENABLED:
         return
     collection = get_collection()
-    collection.upsert(ids=[str(document_id)], documents=[text[:100000]], metadatas=[metadata])
+    collection.upsert(ids=[str(document_id)], documents=[text[:20000]], metadatas=[metadata])
 
 
 def semantic_search(query, user_id, limit=10):

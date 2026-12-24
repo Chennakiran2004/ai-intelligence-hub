@@ -1,5 +1,5 @@
 from src.services.llm import llm
-from src.tools.web_search import web_search
+from src.services.queries import clean_queries, search_all
 from src.schemas.research_state import ResearchState
 
 import json
@@ -26,18 +26,10 @@ def technical_researcher(state: ResearchState):
 
     query_response = llm.invoke(query_prompt)
 
-    queries = [
-        query.strip()
-        for query in query_response.content.split("\n")
-        if query.strip()
-    ]
+    queries = clean_queries(query_response.content)
 
-    search_results = []
+    search_results = search_all(queries)
 
-    for query in queries:
-        results = web_search(query)
-        search_results.extend(results)
-    
     formatted_results = json.dumps(
         search_results,
         indent=2

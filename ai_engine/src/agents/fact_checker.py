@@ -1,8 +1,7 @@
-
 import json
 
 from src.services.llm import llm
-from src.tools.web_search import web_search
+from src.services.queries import clean_queries, search_all
 from src.schemas.research_state import ResearchState
 from src.schemas.fact_check_schema import (
     FactCheckResult,
@@ -71,17 +70,9 @@ def fact_checker(state: ResearchState):
 
     query_response = llm.invoke(query_prompt)
 
-    queries = [
-        query.strip()
-        for query in query_response.content.split("\n")
-        if query.strip()
-    ]
+    queries = clean_queries(query_response.content)
 
-    verification_results = []
-
-    for query in queries:
-        results = web_search(query)
-        verification_results.extend(results)
+    verification_results = search_all(queries)
 
     original_sources = (
         technical_sources

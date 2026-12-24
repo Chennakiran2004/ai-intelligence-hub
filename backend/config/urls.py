@@ -1,5 +1,5 @@
-
 from django.contrib import admin
+from django.http import JsonResponse
 from django.urls import path, include
 
 from rest_framework_simplejwt.views import (
@@ -8,8 +8,13 @@ from rest_framework_simplejwt.views import (
 )
 
 
+def health(_request):
+    return JsonResponse({"status": "ok"})
+
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/health/", health, name="health"),
 
     path("api/auth/", include("apps.accounts.urls")),
     path(

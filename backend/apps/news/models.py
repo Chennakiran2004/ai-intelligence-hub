@@ -5,9 +5,10 @@ from django.utils import timezone
 
 class NewsArticle(models.Model):
     title = models.CharField(max_length=500)
-    url = models.URLField(unique=True)
+    url = models.URLField(max_length=1000, unique=True)
     topic = models.CharField(max_length=255)
 
+    image_url = models.URLField(max_length=1000, blank=True)
     content = models.TextField(blank=True)
     summary = models.TextField(blank=True)
     key_takeaway = models.TextField(blank=True)
@@ -40,6 +41,25 @@ class NewsArticle(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class ArticleTopic(models.Model):
+
+    article = models.ForeignKey(NewsArticle, on_delete=models.CASCADE, related_name="topic_links")
+    topic = models.CharField(max_length=255, db_index=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["article", "topic"], name="unique_article_topic")]
+
+
+class SavedArticle(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saved_articles")
+    article = models.ForeignKey(NewsArticle, on_delete=models.CASCADE, related_name="saves")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["user", "article"], name="unique_saved_article")]
 
 
 class DailyDigest(models.Model):

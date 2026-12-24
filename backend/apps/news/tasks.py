@@ -11,7 +11,7 @@ from .ai_service import generate_daily_news
 from .models import DailyDigest, NewsGenerationJob
 from .news_persistence import save_news_results
 from apps.jobs.models import GenerationJob
-from apps.jobs.dispatch import dispatch_generation
+from apps.jobs.dispatch import dispatch_generation, expire_stale_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ def generate_news_task(self, job_id, user_id, topics, tracking_job_id=None):
             tracking.completed_at = tracking.completed_at or timezone.now()
             tracking.save(update_fields=["status", "result_id", "completed_at", "updated_at"])
         if job.digest_id:
-            Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:completed", defaults={"kind": "daily_digest", "title": "Your daily digest is ready", "message": "Your personalized news digest has been generated.", "link": "/api/news/digest/"})
+            Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:completed", defaults={"kind": "daily_digest", "title": "Your daily digest is ready", "message": "Your personalized news digest has been generated.", "link": "/app/news"})
         return {"job_id": str(tracking.pk) if tracking else job.pk, "status": "completed", "digest_id": job.digest_id}
     job.status = "running"
     job.save(update_fields=["status", "updated_at"])
@@ -73,7 +73,7 @@ def generate_news_task(self, job_id, user_id, topics, tracking_job_id=None):
         if tracking:
             tracking.status, tracking.result_id, tracking.completed_at = GenerationJob.Status.COMPLETED, str(digest.pk), timezone.now()
             tracking.save(update_fields=["status", "result_id", "completed_at", "updated_at"])
-        Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:completed", defaults={"kind": "daily_digest", "title": "Your daily digest is ready", "message": "Your personalized news digest has been generated.", "link": "/api/news/digest/"})
+        Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:completed", defaults={"kind": "daily_digest", "title": "Your daily digest is ready", "message": "Your personalized news digest has been generated.", "link": "/app/news"})
         return {"job_id": str(tracking.pk) if tracking else job.pk, "status": job.status, **saved}
     except Exception as exc:
         logger.exception("News generation failed for job %s", job.pk)
@@ -89,7 +89,7 @@ def generate_news_task(self, job_id, user_id, topics, tracking_job_id=None):
         if tracking:
             tracking.status, tracking.error_message, tracking.completed_at = GenerationJob.Status.FAILED, job.error, timezone.now()
             tracking.save(update_fields=["status", "error_message", "completed_at", "updated_at"])
-        Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:failed", defaults={"kind": "daily_digest_failed", "title": "Daily digest generation failed", "message": "We could not generate your digest. Please try again later.", "link": "/api/news/"})
+        Notification.objects.get_or_create(user=job.user, related_key=f"job:{tracking.pk if tracking else job.pk}:failed", defaults={"kind": "daily_digest_failed", "title": "Daily digest generation failed", "message": "We could not generate your digest. Please try again later.", "link": "/app/news"})
         raise
 
 
@@ -97,6 +97,7 @@ def generate_news_task(self, job_id, user_id, topics, tracking_job_id=None):
 def generate_daily_digests_task():
     preferences = UserPreference.objects.filter(daily_digest_enabled=True).exclude(topics=[]).select_related("user")
     queued = 0
+    expire_stale_jobs()
     for preference in preferences.iterator():
         try:
             with transaction.atomic():

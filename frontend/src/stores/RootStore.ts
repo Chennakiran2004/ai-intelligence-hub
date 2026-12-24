@@ -6,11 +6,11 @@ export class RootStore {
   workspace: WorkspaceStore
 
   constructor() {
-    this.auth = new AuthStore(this)
     this.workspace = new WorkspaceStore()
+    this.auth = new AuthStore(this)
   }
 
-  async loadWorkspace() { await this.workspace.loadWorkspace() }
+  loadWorkspace() { this.workspace.loadWorkspace() }
   reset() { this.workspace.reset() }
 }
 

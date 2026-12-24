@@ -1,4 +1,3 @@
-
 import logging
 from urllib.parse import urlparse
 
@@ -33,7 +32,7 @@ def source_credibility_checker(state: NewsState):
             "url": url,
             "domain": domain,
             "title": article.get("title", ""),
-            "content": article.get("content", "")
+            "content": article.get("content", "")[:300]
         })
 
     prompt = f"""
@@ -104,7 +103,6 @@ def source_credibility_checker(state: NewsState):
     except Exception as error:
         if is_transient_provider_error(error):
             raise RuntimeError("Transient source credibility assessment failure.") from error
-        # Safe fallback: failure to assess is reported conservatively as Needs Review.
         logger.exception("Source credibility assessment failed; using conservative Needs Review values")
 
         return {

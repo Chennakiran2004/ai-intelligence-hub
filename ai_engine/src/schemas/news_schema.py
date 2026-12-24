@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class ArticleRelevance(BaseModel):
-    url: str = Field(description="URL of the article")
+    id: int = Field(description="The id of the article")
     relevance_score: int = Field(
         ge=1,
         le=10,

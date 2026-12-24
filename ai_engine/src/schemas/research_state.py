@@ -20,3 +20,8 @@ class ResearchState(TypedDict):
     final_report: str
 
     research_claims: list[str]
+
+    summary: str
+    key_points: list[str]
+    claim_checks: list[dict]
+    images: list[dict]

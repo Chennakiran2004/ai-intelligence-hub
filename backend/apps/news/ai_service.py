@@ -1,4 +1,3 @@
-
 import logging
 import sys
 from pathlib import Path
@@ -16,7 +15,7 @@ if str(AI_ENGINE_PATH) not in sys.path:
     sys.path.insert(0, str(AI_ENGINE_PATH))
 
 
-load_dotenv(AI_ENGINE_PATH / ".env", override=True)
+load_dotenv(AI_ENGINE_PATH / ".env")
 
 
 def generate_daily_news(topics: list[str]):

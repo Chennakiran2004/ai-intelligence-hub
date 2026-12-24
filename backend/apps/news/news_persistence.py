@@ -1,11 +1,10 @@
-
 from datetime import datetime, time
 
 from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime, parse_date
 
-from .models import NewsArticle, DailyDigest
+from .models import ArticleTopic, DailyDigest, NewsArticle
 from .validation import validate_news_article
 import logging
 
@@ -13,10 +12,6 @@ logger = logging.getLogger(__name__)
 
 
 def parse_published_date(value):
-    """
-    Convert an ISO date or datetime into a timezone-aware datetime.
-    Return None if the value is missing or invalid.
-    """
 
     if not value:
         return None
@@ -60,6 +55,8 @@ def save_news_results(user, topics: list[str], result: dict):
     with transaction.atomic():
 
         for index, article in enumerate(articles):
+            if len(article.get("url", "")) > 1000:
+                continue
             validate_news_article(article, index, topics)
             article_url = article["url"].strip()
 
@@ -67,34 +64,27 @@ def save_news_results(user, topics: list[str], result: dict):
                 article.get("published_date")
             )
 
+            values = {
+                "title": article.get("title", "")[:500],
+                "content": article.get("content", ""),
+                "summary": article.get("summary", ""),
+                "key_takeaway": article.get("key_takeaway", ""),
+                "relevance_score": article.get("relevance_score", 0),
+                "relevance_reason": article.get("relevance_reason", ""),
+                "verification_status": article.get("verification_status", "pending")[:50],
+                "fact_check": article.get("fact_check", []),
+                "source_credibility": article.get("source_credibility", {}),
+                "published_at": published_at,
+            }
+            image_url = article.get("image_url", "")
+            if image_url and len(image_url) <= 1000:
+                values["image_url"] = image_url
             saved_article, _ = NewsArticle.objects.update_or_create(
                 url=article_url,
-                defaults={
-                    "title": article.get("title", ""),
-                    "topic": article.get("topic", ""),
-                    "content": article.get("content", ""),
-                    "summary": article.get("summary", ""),
-                    "key_takeaway": article.get(
-                        "key_takeaway", ""
-                    ),
-                    "relevance_score": article.get(
-                        "relevance_score", 0
-                    ),
-                    "relevance_reason": article.get(
-                        "relevance_reason", ""
-                    ),
-                    "verification_status": article.get(
-                        "verification_status", "pending"
-                    ),
-                    "fact_check": article.get(
-                        "fact_check", []
-                    ),
-                    "source_credibility": article.get(
-                        "source_credibility", {}
-                    ),
-                    "published_at": published_at,
-                }
+                defaults=values,
+                create_defaults={**values, "topic": article.get("topic", "")},
             )
+            ArticleTopic.objects.get_or_create(article=saved_article, topic=article.get("topic", ""))
 
             indexed_article_ids.append(saved_article.pk)
             saved_articles += 1
@@ -108,7 +98,6 @@ def save_news_results(user, topics: list[str], result: dict):
             }
         )
 
-    # Vector indexing is deliberately outside the PostgreSQL transaction.
     for article_id in indexed_article_ids:
         try:
             article = NewsArticle.objects.get(pk=article_id)

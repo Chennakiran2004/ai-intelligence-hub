@@ -34,3 +34,32 @@ Copy `.env.example` to `.env` in this directory and set secrets. From `backend/`
 - `python manage.py backfill_semantic_index --batch-size 100` indexes existing records in resumable, idempotent batches.
 
 Vector indexing failures are logged and do not roll back PostgreSQL persistence. Re-run the backfill command to recover missed documents.
+
+## Deploy on Render with Neon
+
+Create a Render **Web Service** from this repository: runtime Docker, Dockerfile path `backend/Dockerfile`, build context the repository root, health check path `/api/health/`. The container runs migrations on start.
+
+Environment variables:
+
+| Name | Value |
+|---|---|
+| `SECRET_KEY` | a long random string |
+| `DATABASE_URL` | the connection string from Neon |
+| `CORS_ALLOWED_ORIGINS` | the frontend's address, e.g. `https://your-app.vercel.app` |
+| `OPENAI_API_KEY`, `TAVILY_API_KEY` | your keys |
+| `JOB_RUNNER` | `thread` (no Redis or worker needed) |
+| `CRON_SECRET` | a random string, only for the daily summary |
+
+`ANTHROPIC_API_KEY` is optional (fallback model). Remove any old `ANTHROPIC_MODEL=claude-3-5-haiku-latest`; that model is retired.
+
+With `JOB_RUNNER=thread`, news and research run inside the web service. A job cut off by a restart is marked failed after 20 minutes.
+
+**Daily summary:** there is no Celery beat on a single web service, so have a scheduler (for example cron-job.org) call this once a day:
+
+```bash
+curl -X POST https://YOUR-SERVICE.onrender.com/api/jobs/run-daily/ -H "X-Cron-Secret: YOUR_SECRET"
+```
+
+The vector index lives on the server's disk and is lost on redeploy unless you attach a persistent disk. Search still finds matching words from the database.
+
+**Frontend:** set `VITE_API_BASE_URL=https://YOUR-SERVICE.onrender.com/api` and build. Page reloads need every path to serve `index.html`: `vercel.json` and `public/_redirects` cover Vercel and Netlify; on a Render static site add a rewrite from `/*` to `/index.html`.

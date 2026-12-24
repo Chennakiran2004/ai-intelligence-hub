@@ -1,34 +1,25 @@
-
 from rest_framework import serializers
 
-from .models import NewsArticle, DailyDigest
+from .models import DailyDigest, NewsArticle
 
 
 class NewsArticleSerializer(serializers.ModelSerializer):
+    saved = serializers.SerializerMethodField()
+
     class Meta:
         model = NewsArticle
-        fields = "__all__"
-        read_only_fields = (
-            "id",
-            "created_at",
-            "updated_at",
-        )
+        fields = [
+            "id", "title", "url", "topic", "image_url", "summary", "key_takeaway",
+            "verification_status", "fact_check", "source_credibility",
+            "published_at", "created_at", "saved",
+        ]
+
+    def get_saved(self, obj):
+        return bool(getattr(obj, "is_saved", False))
 
 
 class DailyDigestSerializer(serializers.ModelSerializer):
     class Meta:
         model = DailyDigest
-        fields = [
-            "id",
-            "digest_date",
-            "topics",
-            "content",
-            "created_at",
-        ]
-        read_only_fields = [
-            "id",
-            "digest_date",
-            "topics",
-            "content",
-            "created_at",
-        ]
+        fields = ["id", "digest_date", "topics", "content", "created_at"]
+        read_only_fields = fields

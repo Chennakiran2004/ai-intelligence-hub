@@ -1,21 +1,85 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
-import { EmptyState } from '../components/EmptyState'
-import { Loading } from '../components/Loading'
+import { Link, useNavigate } from 'react-router-dom'
+import { EmptyState, Loading } from '../components/Feedback'
+import { Icon } from '../components/Icon'
+import { Picture } from '../components/Picture'
+import { RichText } from '../components/RichText'
+import { StoryCard } from '../components/StoryCard'
+import { useMediaQuery } from '../hooks'
 import { useStores } from '../stores/context'
-
-const scoreLabel = (score: number) => score >= 8 ? 'HIGH RELEVANCE' : score >= 5 ? 'RELEVANT' : 'NEW SIGNAL'
 
 export const NewsPage = observer(function NewsPage() {
   const { workspace } = useStores()
-  const [query, setQuery] = useState(workspace.newsSearch)
-  useEffect(() => { void workspace.loadNews() }, [workspace.selectedTopic])
-  const submitSearch = (event: FormEvent) => { event.preventDefault(); workspace.newsSearch = query; void workspace.loadNews() }
-  return <>
-    <section className="welcome-row"><div><p className="section-kicker">A CLEARER VIEW OF WHAT’S HAPPENING</p><h2>Good stories deserve<br />your <em>attention.</em></h2><p className="welcome-copy">A considered read on the ideas and events moving your world.</p></div><div className="brief-card"><div className="brief-orbit">✳</div><div className="brief-overline">YOUR SIGNAL, TODAY</div><strong>{workspace.preference?.topics.length || 0}<span> topics</span></strong><p>curated around what you follow</p><button className="text-link" onClick={() => { window.location.href = '/app/preferences' }}>Edit your interests <span>↗</span></button></div></section>
-    <div className="section-heading"><div><div className="eyebrow">THE LATEST</div><h3>Stories worth your time <span className="heading-count">{workspace.articles.length}</span></h3></div><div className="section-actions"><select className="select-control" value={workspace.selectedTopic} onChange={(e) => { workspace.selectedTopic = e.target.value; void workspace.loadNews() }}><option value="">All your topics</option>{workspace.preference?.topics.map((topic) => <option key={topic}>{topic}</option>)}</select><button className="button button-accent" disabled={workspace.busy.has('generate-news')} onClick={() => void workspace.generateNews()}><span>✳</span>{workspace.busy.has('generate-news') ? 'Queuing…' : 'Refresh my brief'}</button></div></div>
-    <form className="inline-search" onSubmit={submitSearch}><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a story in your feed…"/><button type="submit">Search</button></form>
-    {workspace.busy.has('news') ? <Loading label="Gathering your latest stories" /> : workspace.articles.length === 0 ? <EmptyState icon="◷" title="Your feed is ready for a point of view" body="Choose a few topics, then generate your first personalized brief." action={<button className="button button-dark" onClick={() => { window.location.href = '/app/preferences' }}>Choose your topics <span>↗</span></button>} /> : <div className="news-grid">{workspace.articles.map((article, index) => <article className={`news-card ${index === 0 ? 'news-card-feature' : ''}`} key={article.id}><div className="news-meta"><span className="topic-pill">{article.topic}</span><span className="news-date">{article.published_at ? new Date(article.published_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'JUST IN'}</span></div><a className="news-title" href={article.url} target="_blank" rel="noreferrer">{article.title}<span className="external-mark">↗</span></a><p className="news-summary">{article.summary || article.content?.slice(0, 260) || 'Open the source to read the full story.'}</p>{article.key_takeaway && <div className="takeaway"><span>✳</span><p><b>THE TAKEAWAY</b>{article.key_takeaway}</p></div>}<div className="news-footer"><span className="relevance"><i />{scoreLabel(article.relevance_score)}</span><span className={`verification ${article.verification_status.toLowerCase().includes('fail') ? 'verification-warn' : ''}`}>◉ {article.verification_status || 'Pending'}</span><a href={article.url} target="_blank" rel="noreferrer" className="source-link">Read source ↗</a></div></article>)}</div>}
-    {workspace.latestDigest && <section className="digest-archive"><div><div className="eyebrow">YOUR MOST RECENT EDITION</div><h3>Daily digest · {new Date(`${workspace.latestDigest.digest_date}T00:00:00`).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}</h3></div><details><summary>Read digest</summary><div className="markdown-content">{workspace.latestDigest.content}</div></details></section>}
-  </>
+  const navigate = useNavigate()
+  const wide = useMediaQuery('(min-width: 1100px)')
+  const [chosen, setChosen] = useState<number | null>(null)
+  const [position, setPosition] = useState(0)
+  const [showSummary, setShowSummary] = useState(false)
+  const [question, setQuestion] = useState('')
+  const feed = useRef<HTMLDivElement>(null)
+
+  useEffect(() => { void workspace.loadNews(); void workspace.loadDigests() }, [workspace])
+
+  const { articles, preference, selectedTopic, latestDigest } = workspace
+  const current = articles.find((item) => item.id === chosen) ?? articles[0]
+
+  useEffect(() => {
+    if (wide || !feed.current) return
+    const watcher = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => { if (entry.isIntersecting) setPosition(Number((entry.target as HTMLElement).dataset.index)) })
+    }, { rootMargin: '-40% 0px -55% 0px' })
+    feed.current.querySelectorAll('[data-index]').forEach((node) => watcher.observe(node))
+    return () => watcher.disconnect()
+  }, [wide, articles])
+
+  const ask = (event: FormEvent) => {
+    event.preventDefault()
+    if (question.trim()) navigate('/app/ask', { state: { question: question.trim(), run: true } })
+  }
+
+  const noTopics = preference && preference.topics.length === 0
+
+  return <div className={`news ${wide ? 'news-wide' : ''}`}>
+    <div className="news-column">
+      <header className="page-head">
+        <h1>Today</h1>
+        {!wide && articles.length > 0 && <span className="muted">{position + 1} of {articles.length}</span>}
+        <div className="head-actions">
+          {latestDigest && <button className="button secondary" onClick={() => setShowSummary((value) => !value)} aria-expanded={showSummary}>Daily summary</button>}
+          <button className="button" disabled={workspace.generatingNews || Boolean(noTopics)} onClick={() => void workspace.generateNews()}>{workspace.generatingNews ? 'Getting news…' : 'Refresh'}</button>
+        </div>
+      </header>
+
+      {preference && preference.topics.length > 0 && <div className="chips" role="group" aria-label="Filter by topic">
+        {['', ...preference.topics].map((topic) => <button key={topic || 'all'} className="chip" aria-pressed={selectedTopic === topic} onClick={() => { setChosen(null); workspace.chooseTopic(topic) }}>{topic || 'For you'}</button>)}
+      </div>}
+
+      {showSummary && latestDigest && <section className="card panel">
+        <h2>Summary for {new Date(`${latestDigest.digest_date}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}</h2>
+        <RichText text={latestDigest.content} />
+      </section>}
+
+      {workspace.generatingNews && <Loading label="Reading and checking today's news" />}
+
+      {noTopics ? <EmptyState title="Pick your topics first" body="Choose what you care about and we will write your short news." action={<Link className="button" to="/app/topics">Choose topics</Link>} />
+        : articles.length === 0 ? (workspace.busy.has('news') ? <Loading label="Loading stories" /> : !workspace.generatingNews && <EmptyState title="No stories yet" body="Press Refresh to get the latest news for your topics." />)
+        : wide ? current && <StoryCard key={current.id} article={current} eager />
+        : <div className="feed" ref={feed}>{articles.map((article, index) => <div key={article.id} data-index={index} className="slide"><StoryCard article={article} eager={index === 0} /></div>)}</div>}
+    </div>
+
+    {wide && <aside className="aside">
+      <form className="ask-inline" onSubmit={ask}>
+        <input className="input" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask anything" aria-label="Ask anything" maxLength={500} />
+        <button className="button" aria-label="Ask"><Icon name="search" /></button>
+      </form>
+      {articles.length > 1 && <>
+        <h2>More stories</h2>
+        {articles.filter((item) => item.id !== current?.id).map((item) => <button key={item.id} className="card row" onClick={() => { setChosen(item.id); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>
+          <Picture src={item.image_url} />
+          <span><strong>{item.title}</strong><small>{item.topic}</small></span>
+        </button>)}
+      </>}
+    </aside>}
+  </div>
 })

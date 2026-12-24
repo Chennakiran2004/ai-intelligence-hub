@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 from datetime import date, datetime
@@ -9,7 +8,6 @@ from django.conf import settings
 from dotenv import load_dotenv
 
 
-# Locate the AI engine directory
 AI_ENGINE_PATH = (
     Path(settings.BASE_DIR).parent / "ai_engine"
 )
@@ -18,8 +16,7 @@ if str(AI_ENGINE_PATH) not in sys.path:
     sys.path.insert(0, str(AI_ENGINE_PATH))
 
 
-# Load AI engine environment variables
-load_dotenv(AI_ENGINE_PATH / ".env", override=True)
+load_dotenv(AI_ENGINE_PATH / ".env")
 
 
 def validate_research_result(result):
@@ -91,7 +88,17 @@ def generate_research_report(topic):
         "retry_count": 0,
         "final_report": "",
         "research_claims": [],
+        "summary": "",
+        "key_points": [],
+        "claim_checks": [],
+        "images": [],
     }
 
     result = workflow.invoke(initial_state)
     return validate_research_result(result)
+
+
+def generate_quick_answer(question):
+    from src.services.quick_answer import quick_answer
+
+    return quick_answer(question)

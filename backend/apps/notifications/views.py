@@ -13,12 +13,12 @@ class NotificationListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Notification.objects.filter(user=self.request.user)
+        return Notification.objects.filter(user=self.request.user)[:30]
 
 
 class UnreadNotificationListView(NotificationListView):
     def get_queryset(self):
-        return super().get_queryset().filter(read_at__isnull=True)
+        return Notification.objects.filter(user=self.request.user, read_at__isnull=True)[:30]
 
 
 class NotificationReadView(APIView):

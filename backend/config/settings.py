@@ -1,7 +1,7 @@
-
 import os
 from pathlib import Path
 from datetime import timedelta
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from dotenv import load_dotenv
 from celery.schedules import crontab
@@ -12,6 +12,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
+def env_list(name, default=""):
+    return [item.strip().rstrip("/") for item in os.getenv(name, default).split(",") if item.strip()]
+
+
 SECRET_KEY = os.getenv("SECRET_KEY")
 
 if not SECRET_KEY:
@@ -20,14 +24,9 @@ if not SECRET_KEY:
 
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.getenv(
-        "ALLOWED_HOSTS",
-        "localhost,127.0.0.1"
-    ).split(",")
-    if host.strip()
-]
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+if os.getenv("RENDER_EXTERNAL_HOSTNAME"):
+    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
 
 
 INSTALLED_APPS = [
@@ -89,17 +88,40 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 
-DATABASES = {
-    "default": {
+def database_config():
+    url = os.getenv("DATABASE_URL", "").strip()
+    if url:
+        parts = urlsplit(url)
+        config = {
+            "NAME": unquote(parts.path.lstrip("/")),
+            "USER": unquote(parts.username or ""),
+            "PASSWORD": unquote(parts.password or ""),
+            "HOST": parts.hostname or "",
+            "PORT": str(parts.port or 5432),
+            "OPTIONS": dict(parse_qsl(parts.query)),
+        }
+    else:
+        config = {
+            "NAME": os.getenv("DB_NAME", "ai_intelligence_hub"),
+            "USER": os.getenv("DB_USER", "postgres"),
+            "PASSWORD": os.getenv("DB_PASSWORD", ""),
+            "HOST": os.getenv("DB_HOST", "localhost"),
+            "PORT": os.getenv("DB_PORT", "5432"),
+            "OPTIONS": {},
+        }
+    if config["HOST"].endswith(".neon.tech"):
+        config["OPTIONS"].setdefault("sslmode", "require")
+    config["OPTIONS"].setdefault("connect_timeout", "15")
+    return {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DB_NAME", "ai_intelligence_hub"),
-        "USER": os.getenv("DB_USER", "postgres"),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""),
-        "HOST": os.getenv("DB_HOST", "localhost"),
-        "PORT": os.getenv("DB_PORT", "5432"),
+        **config,
         "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
+        "DISABLE_SERVER_SIDE_CURSORS": True,
     }
-}
+
+
+DATABASES = {"default": database_config()}
 
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -147,7 +169,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "user": os.getenv("API_USER_RATE", "1200/hour"),
-        "generation": os.getenv("API_GENERATION_RATE", "5/hour"),
+        "generation": os.getenv("API_GENERATION_RATE", "20/hour"),
     },
 }
 
@@ -161,15 +183,15 @@ SIMPLE_JWT = {
 }
 
 
-CORS_ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv(
-        "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
-    ).split(",")
-    if origin.strip()
-]
+CORS_ALLOWED_ORIGINS = env_list(
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
+)
 
+
+JOB_RUNNER = os.getenv("JOB_RUNNER", "").lower() or ("celery" if os.getenv("CELERY_BROKER_URL") else "thread")
+JOB_STALE_MINUTES = int(os.getenv("JOB_STALE_MINUTES", "20"))
+CRON_SECRET = os.getenv("CRON_SECRET", "")
 
 CELERY_BROKER_URL = os.getenv(
     "CELERY_BROKER_URL",
